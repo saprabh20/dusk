@@ -3,8 +3,10 @@ import { useDroppable } from '@dnd-kit/core';
 import { Plus } from 'lucide-react';
 import { TaskCard } from '../TaskCard';
 import { cn } from '../../utils/classNames';
+import { useTaskStore } from '../../store/useTaskStore';
 
 export const Column = ({ column, tasks }) => {
+  const openCreateModal = useTaskStore((state) => state.openCreateModal);
   const { setNodeRef, isOver } = useDroppable({
     id: column.id,
     data: {
@@ -41,9 +43,13 @@ export const Column = ({ column, tasks }) => {
         </SortableContext>
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center rounded-[1.5rem] border border-dashed border-slate-200 bg-slate-50/85 px-6 text-center">
-          <div className="rounded-2xl bg-white p-3 shadow-sm">
+          <button
+            className="rounded-2xl bg-white p-3 shadow-sm transition hover:bg-slate-50"
+            onClick={() => openCreateModal(column.id)}
+            type="button"
+          >
             <Plus className="h-5 w-5 text-slate-400" />
-          </div>
+          </button>
           <p className="mt-4 text-sm font-semibold text-slate-700">Empty</p>
         </div>
       )}

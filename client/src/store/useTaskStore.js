@@ -49,11 +49,12 @@ export const useTaskStore = create((set, get) => ({
   bootstrapError: '',
   toasts: [],
   isCreateModalOpen: false,
+  createTaskStatus: 'todo',
   isMemberModalOpen: false,
   isLabelModalOpen: false,
   setFilters: (partial) => set((state) => ({ filters: { ...state.filters, ...partial } })),
-  openCreateModal: () => set({ isCreateModalOpen: true }),
-  closeCreateModal: () => set({ isCreateModalOpen: false }),
+  openCreateModal: (status = 'todo') => set({ isCreateModalOpen: true, createTaskStatus: status }),
+  closeCreateModal: () => set({ isCreateModalOpen: false, createTaskStatus: 'todo' }),
   openMemberModal: () => set({ isMemberModalOpen: true }),
   closeMemberModal: () => set({ isMemberModalOpen: false }),
   openLabelModal: () => set({ isLabelModalOpen: true }),
@@ -128,6 +129,7 @@ export const useTaskStore = create((set, get) => ({
     set((state) => ({
       tasks: [optimisticTask, ...state.tasks],
       isCreateModalOpen: false,
+      createTaskStatus: 'todo',
     }));
 
     try {
@@ -268,7 +270,6 @@ export const useTaskStore = create((set, get) => ({
       set((state) => ({
         teamMembers: [...state.teamMembers, member],
         analytics: buildAnalytics(state.tasks, [...state.teamMembers, member], state.labels),
-        isMemberModalOpen: false,
       }));
     } catch (error) {
       get().addToast({ tone: 'error', title: 'Could not add member', description: error.message });
@@ -280,7 +281,6 @@ export const useTaskStore = create((set, get) => ({
       set((state) => ({
         labels: [...state.labels, label],
         analytics: buildAnalytics(state.tasks, state.teamMembers, [...state.labels, label]),
-        isLabelModalOpen: false,
       }));
     } catch (error) {
       get().addToast({ tone: 'error', title: 'Could not add label', description: error.message });

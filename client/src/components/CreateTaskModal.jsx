@@ -1,17 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ModalShell } from './ui/ModalShell';
 import { useTaskStore } from '../store/useTaskStore';
 
-const TaskForm = ({ title, description, members, labels, onSubmit }) => {
-  const [form, setForm] = useState({
-    title: '',
-    description: '',
-    status: 'todo',
-    priority: 'medium',
-    dueDate: '',
-    assigneeIds: [],
-    labelIds: [],
-  });
+const isPastDate = (value) => {
+  if (!value) return false;
+  const selected = new Date(value);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  return selected < today;
+};
+
+const createInitialForm = (status = 'todo') => ({
+  title: '',
+  description: '',
+  status,
+  priority: 'medium',
+  dueDate: '',
+  assigneeIds: [],
+  labelIds: [],
+});
+
+const TaskForm = ({ title, description, members, labels, initialStatus, open, onSubmit }) => {
+  const [form, setForm] = useState(createInitialForm(initialStatus));
+  const [errors, setErrors] = useState({});
+
+  useEffect(() => {
+    if (open) {
+      setForm(createInitialForm(initialStatus));
+      setErrors({});
+    }
+  }, [initialStatus, open]);
 
   const toggleSelection = (key, value) =>
     setForm((current) => ({
@@ -19,17 +37,50 @@ const TaskForm = ({ title, description, members, labels, onSubmit }) => {
       [key]: current[key].includes(value) ? current[key].filter((item) => item !== value) : [...current[key], value],
     }));
 
+  const handleSubmit = (event) => {
+    event.preventDefault();
+
+    const nextErrors = {};
+    const trimmedTitle = form.title.trim();
+
+    if (!trimmedTitle) {
+      nextErrors.title = 'Title is required.';
+    }
+
+    if (form.dueDate && isPastDate(form.dueDate)) {
+      nextErrors.dueDate = 'Choose today or a future date.';
+    }
+
+    setErrors(nextErrors);
+
+    if (Object.keys(nextErrors).length) {
+      return;
+    }
+
+    onSubmit({
+      ...form,
+      title: trimmedTitle,
+      status: form.status || initialStatus || 'todo',
+      priority: form.priority || 'medium',
+      dueDate: form.dueDate || null,
+    });
+  };
+
   return (
-    <form
-      className="space-y-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit(form);
-      }}
-    >
+    <form className="space-y-4 pb-2" onSubmit={handleSubmit}>
       <div>
         <label className="mb-2 block text-sm font-semibold text-slate-700">Title</label>
-        <input className="field-shell" required value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+        <input
+          className="field-shell"
+          value={form.title}
+          onChange={(event) => {
+            setForm({ ...form, title: event.target.value });
+            if (errors.title) {
+              setErrors((current) => ({ ...current, title: '' }));
+            }
+          }}
+        />
+        {errors.title ? <p className="mt-2 text-sm text-rose-600">{errors.title}</p> : null}
       </div>
 
       <div>
@@ -50,6 +101,7 @@ const TaskForm = ({ title, description, members, labels, onSubmit }) => {
         <div>
           <label className="mb-2 block text-sm font-semibold text-slate-700">Priority</label>
           <select className="field-shell" value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value })}>
+            <option value="">Select priority</option>
             <option value="low">Low</option>
             <option value="medium">Medium</option>
             <option value="high">High</option>
@@ -57,7 +109,18 @@ const TaskForm = ({ title, description, members, labels, onSubmit }) => {
         </div>
         <div>
           <label className="mb-2 block text-sm font-semibold text-slate-700">Due date</label>
-          <input className="field-shell" type="date" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} />
+          <input
+            className="field-shell"
+            type="date"
+            value={form.dueDate}
+            onChange={(event) => {
+              setForm({ ...form, dueDate: event.target.value });
+              if (errors.dueDate) {
+                setErrors((current) => ({ ...current, dueDate: '' }));
+              }
+            }}
+          />
+          {errors.dueDate ? <p className="mt-2 text-sm text-rose-600">{errors.dueDate}</p> : null}
         </div>
       </div>
 
@@ -116,6 +179,7 @@ export const CreateTaskModal = () => {
   const open = useTaskStore((state) => state.isCreateModalOpen);
   const close = useTaskStore((state) => state.closeCreateModal);
   const createTask = useTaskStore((state) => state.createTask);
+  const createTaskStatus = useTaskStore((state) => state.createTaskStatus);
   const members = useTaskStore((state) => state.teamMembers);
   const labels = useTaskStore((state) => state.labels);
 
@@ -126,9 +190,10 @@ export const CreateTaskModal = () => {
         description="Add the essentials for a new task."
         members={members}
         labels={labels}
+        initialStatus={createTaskStatus}
+        open={open}
         onSubmit={(form) => createTask(form)}
       />
     </ModalShell>
   );
 };
-

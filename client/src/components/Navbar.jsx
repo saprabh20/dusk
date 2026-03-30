@@ -36,7 +36,7 @@ export const Navbar = () => {
               <Tags className="h-4 w-4" />
               Label
             </button>
-            <button className="btn-primary w-full px-4 py-1.5 animate-pulseGlow" onClick={openCreateModal} type="button">
+            <button className="btn-primary w-full px-4 py-1.5 animate-pulseGlow" onClick={() => openCreateModal()} type="button">
               <Plus className="h-4 w-4" />
               Task
             </button>

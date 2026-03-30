@@ -24,13 +24,13 @@ export const QuickCreateModal = ({ type }) => {
       description={isMember ? 'Lightweight roster management for task ownership.' : 'Create a reusable color-coded label for sharper board organization.'}
     >
       <div className="space-y-5">
-        <div className="space-y-3">
+        <div className="max-h-[260px] space-y-3 overflow-y-auto pr-1 sm:max-h-[320px]">
           {items.length ? (
             items.map((item) => (
               <div key={item.id} className="flex items-center justify-between rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3">
-                <div className="flex items-center gap-3">
+                <div className="flex min-w-0 items-center gap-3">
                   <span className="h-3 w-3 rounded-full" style={{ backgroundColor: item.color }} />
-                  <span className="text-sm font-medium text-slate-700">{item.name}</span>
+                  <span className="truncate text-sm font-medium text-slate-700">{item.name}</span>
                 </div>
                 <button
                   className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-rose-600 transition hover:bg-rose-50"

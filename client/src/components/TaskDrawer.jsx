@@ -6,7 +6,7 @@ import { STATUS_COLUMNS } from '../utils/constants';
 
 const SelectablePill = ({ item, selected, onClick }) => (
   <button
-    className={`chip ${selected ? 'border-transparent text-white' : ''}`}
+    className={`chip max-w-full truncate ${selected ? 'border-transparent text-white' : ''}`}
     style={selected ? { backgroundColor: item.color || '#4f7cff' } : undefined}
     onClick={onClick}
     type="button"
@@ -38,7 +38,7 @@ const CommentComposer = ({ taskId }) => {
       }}
     >
       <textarea
-        className="field-shell min-h-[96px] border-none bg-white"
+        className="field-shell min-h-[96px] max-h-[220px] border-none bg-white"
         placeholder="Add context, updates, or a blocker..."
         value={content}
         onChange={(event) => setContent(event.target.value)}
@@ -79,7 +79,7 @@ const TaskDrawerContent = ({ detail }) => {
           onBlur={() => form.title.trim() && form.title !== task.title && updateTask(task.id, { title: form.title })}
         />
         <textarea
-          className="mt-4 min-h-[120px] w-full resize-none rounded-3xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"
+          className="mt-4 min-h-[120px] max-h-[280px] w-full resize-y rounded-3xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600"
           value={form.description || ''}
           placeholder="Task details, scope, and context..."
           onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))}
@@ -157,11 +157,11 @@ const TaskDrawerContent = ({ detail }) => {
             <h3 className="font-display text-lg font-semibold text-slate-900">Comments</h3>
           </div>
           <CommentComposer taskId={task.id} />
-          <div className="space-y-3">
+          <div className="max-h-[420px] space-y-3 overflow-y-auto pr-1">
             {comments.length ? (
               comments.map((comment) => (
                 <article key={comment.id} className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-                  <p className="text-sm leading-6 text-slate-700">{comment.content}</p>
+                  <p className="break-words text-sm leading-6 text-slate-700">{comment.content}</p>
                   <p className="mt-3 text-xs text-slate-400">{formatRelativeTime(comment.createdAt)}</p>
                 </article>
               ))
@@ -182,7 +182,7 @@ const TaskDrawerContent = ({ detail }) => {
             {activity.length ? (
               activity.map((entry) => (
                 <article key={entry.id} className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm">
-                  <p className="text-sm font-medium text-slate-700">{entry.action}</p>
+                  <p className="break-words text-sm font-medium text-slate-700">{entry.action}</p>
                   <p className="mt-2 text-xs text-slate-400">{formatRelativeTime(entry.createdAt)}</p>
                 </article>
               ))
@@ -208,20 +208,15 @@ const TaskDrawer = () => {
     <div
       className={`pointer-events-none fixed inset-0 z-50 transition duration-300 ease-out ${selectedTaskId ? 'bg-slate-950/28 backdrop-blur-[2px]' : 'bg-transparent'}`}
     >
-      <button
-        aria-label="Close task drawer"
-        className="absolute inset-0 hidden md:block"
-        onClick={closeTask}
-        type="button"
-      />
+      <button aria-label="Close task drawer" className="absolute inset-0" onClick={closeTask} type="button" />
       <div
-        className={`pointer-events-auto absolute inset-x-0 bottom-0 top-16 w-full transform rounded-t-[2rem] bg-slate-100 shadow-2xl transition duration-300 ease-out md:inset-y-0 md:left-auto md:right-0 md:top-0 md:max-w-3xl md:rounded-none ${selectedTaskId ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full'}`}
+        className={`pointer-events-auto absolute inset-x-0 bottom-0 top-0 w-full transform rounded-t-[2rem] bg-slate-100 shadow-2xl transition duration-300 ease-out md:inset-y-0 md:left-auto md:right-0 md:max-w-3xl md:rounded-none ${selectedTaskId ? 'translate-y-0 md:translate-x-0' : 'translate-y-full md:translate-y-0 md:translate-x-full'}`}
+        onClick={(event) => event.stopPropagation()}
       >
         <div className="flex h-full flex-col border-l border-white/70 bg-slate-100">
           <div className="flex items-center justify-between border-b border-white/70 bg-white/80 px-5 py-4 backdrop-blur sm:px-6 sm:py-5">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Task detail</p>
-              <h2 className="mt-1 font-display text-lg font-semibold text-slate-900 sm:text-xl">Work item drawer</h2>
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Task Detail</p>
             </div>
             <button className="btn-secondary px-3 py-2" onClick={closeTask} type="button">
               <X className="h-4 w-4" />

@@ -63,7 +63,7 @@ export const Board = () => {
           <div className="card-shell flex min-h-[360px] flex-col items-center justify-center px-6 text-center sm:min-h-[420px]">
             <p className="font-display text-2xl font-semibold text-slate-900 sm:text-3xl">No tasks</p>
             <p className="mt-2 text-sm text-slate-500">Create one to start.</p>
-            <button className="btn-primary mt-6" onClick={openCreateModal} type="button">
+            <button className="btn-primary mt-6" onClick={() => openCreateModal()} type="button">
               New task
             </button>
           </div>
