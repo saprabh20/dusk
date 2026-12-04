@@ -1,3 +1,4 @@
+import { HttpError } from '../middleware/errors.js';
 import { createSupabaseClient } from './supabaseClient.js';
 
 const taskSelect = `
@@ -11,19 +12,11 @@ const taskSelect = `
   updated_at,
   task_assignees (
     member_id,
-    team_members (
-      id,
-      name,
-      color
-    )
+    team_members ( id, name, color )
   ),
   task_labels (
     label_id,
-    labels (
-      id,
-      name,
-      color
-    )
+    labels ( id, name, color )
   )
 `;
 
@@ -36,12 +29,8 @@ const normalizeTask = (task) => ({
   dueDate: task.due_date,
   createdAt: task.created_at,
   updatedAt: task.updated_at,
-  assignees: (task.task_assignees || [])
-    .map((item) => item.team_members)
-    .filter(Boolean),
-  labels: (task.task_labels || [])
-    .map((item) => item.labels)
-    .filter(Boolean),
+  assignees: (task.task_assignees || []).map((item) => item.team_members).filter(Boolean),
+  labels: (task.task_labels || []).map((item) => item.labels).filter(Boolean),
 });
 
 const humanizeStatus = (status) =>
@@ -50,101 +39,76 @@ const humanizeStatus = (status) =>
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
     .join(' ');
 
+// YYYY-MM-DD for "today" in the server's local time, compared as strings to avoid UTC off-by-one bugs.
+const todayKey = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+};
+
+const addDaysKey = (key, days) => {
+  const [y, m, d] = key.split('-').map(Number);
+  const date = new Date(y, m - 1, d + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
+
 const insertActivity = async (supabase, userId, taskId, action) => {
-  const { error } = await supabase.from('activity_logs').insert({
-    user_id: userId,
-    task_id: taskId,
-    action,
-  });
+  const { error } = await supabase.from('activity_logs').insert({ user_id: userId, task_id: taskId, action });
+  // Activity is a nice-to-have; never fail the user's real change because the log write failed.
+  if (error) console.error('[tasks] Could not record activity:', error);
+};
 
-  if (error) {
-    throw error;
+// Make sure every referenced member / label exists and is visible to this user (RLS-scoped).
+const assertOwnedIds = async (supabase, table, ids, label) => {
+  if (!ids.length) return;
+  const { data, error } = await supabase.from(table).select('id').in('id', ids);
+  if (error) throw error;
+  if ((data || []).length !== ids.length) {
+    throw new HttpError(400, `One or more ${label} do not exist.`);
   }
 };
 
-const syncTaskAssignees = async (supabase, userId, taskId, assigneeIds = []) => {
-  const { error: deleteAssigneesError } = await supabase.from('task_assignees').delete().eq('task_id', taskId);
-  if (deleteAssigneesError) {
-    throw deleteAssigneesError;
-  }
+const syncRelation = async (supabase, { table, foreignKey, userId, taskId, ids }) => {
+  const { error: deleteError } = await supabase.from(table).delete().eq('task_id', taskId);
+  if (deleteError) throw deleteError;
 
-  if (assigneeIds.length) {
-    const { error } = await supabase.from('task_assignees').insert(
-      assigneeIds.map((memberId) => ({
-        task_id: taskId,
-        member_id: memberId,
-        user_id: userId,
-      })),
-    );
-
-    if (error) {
-      throw error;
-    }
-  }
-};
-
-const syncTaskLabels = async (supabase, userId, taskId, labelIds = []) => {
-  const { error: deleteLabelsError } = await supabase.from('task_labels').delete().eq('task_id', taskId);
-  if (deleteLabelsError) {
-    throw deleteLabelsError;
-  }
-
-  if (labelIds.length) {
-    const { error } = await supabase.from('task_labels').insert(
-      labelIds.map((labelId) => ({
-        task_id: taskId,
-        label_id: labelId,
-        user_id: userId,
-      })),
-    );
-
-    if (error) {
-      throw error;
-    }
+  if (ids.length) {
+    const { error } = await supabase
+      .from(table)
+      .insert(ids.map((id) => ({ task_id: taskId, [foreignKey]: id, user_id: userId })));
+    if (error) throw error;
   }
 };
 
 export const getBoardData = async (token, userId) => {
   const supabase = createSupabaseClient(token);
 
-  const [{ data: tasks, error: tasksError }, { data: members, error: membersError }, { data: labels, error: labelsError }] =
-    await Promise.all([
-      supabase.from('tasks').select(taskSelect).order('created_at', { ascending: false }),
-      supabase.from('team_members').select('id, name, color, created_at').order('created_at', { ascending: true }),
-      supabase.from('labels').select('id, name, color, created_at').order('created_at', { ascending: true }),
-    ]);
+  const [tasksResult, membersResult, labelsResult] = await Promise.all([
+    supabase.from('tasks').select(taskSelect).order('created_at', { ascending: false }),
+    supabase.from('team_members').select('id, name, color, created_at').order('created_at', { ascending: true }),
+    supabase.from('labels').select('id, name, color, created_at').order('created_at', { ascending: true }),
+  ]);
 
-  if (tasksError || membersError || labelsError) {
-    throw tasksError || membersError || labelsError;
-  }
+  const failure = tasksResult.error || membersResult.error || labelsResult.error;
+  if (failure) throw failure;
 
-  const normalizedTasks = (tasks || []).map(normalizeTask);
-  const overdueTasks = normalizedTasks.filter(
-    (task) => task.dueDate && new Date(task.dueDate) < new Date(new Date().toDateString()) && task.status !== 'done',
-  ).length;
-  const completedTasks = normalizedTasks.filter((task) => task.status === 'done').length;
-  const dueSoonTasks = normalizedTasks.filter((task) => {
-    if (!task.dueDate || task.status === 'done') {
-      return false;
-    }
-
-    const due = new Date(task.dueDate);
-    const today = new Date(new Date().toDateString());
-    const diffDays = Math.ceil((due.getTime() - today.getTime()) / 86400000);
-    return diffDays >= 0 && diffDays <= 3;
-  }).length;
+  const tasks = (tasksResult.data || []).map(normalizeTask);
+  const members = membersResult.data || [];
+  const labels = labelsResult.data || [];
+  const today = todayKey();
+  const soon = addDaysKey(today, 3);
+  const open = tasks.filter((task) => task.status !== 'done');
 
   return {
-    tasks: normalizedTasks,
-    teamMembers: members || [],
-    labels: labels || [],
+    tasks,
+    teamMembers: members,
+    labels,
     analytics: {
-      totalTasks: normalizedTasks.length,
-      completedTasks,
-      overdueTasks,
-      dueSoonTasks,
-      memberCount: (members || []).length,
-      labelCount: (labels || []).length,
+      totalTasks: tasks.length,
+      completedTasks: tasks.length - open.length,
+      overdueTasks: open.filter((task) => task.dueDate && task.dueDate < today).length,
+      dueSoonTasks: open.filter((task) => task.dueDate && task.dueDate >= today && task.dueDate <= soon).length,
+      memberCount: members.length,
+      labelCount: labels.length,
       currentUserId: userId,
     },
   };
@@ -153,26 +117,34 @@ export const getBoardData = async (token, userId) => {
 export const getTaskDetail = async (token, taskId) => {
   const supabase = createSupabaseClient(token);
 
-  const [{ data: task, error: taskError }, { data: comments, error: commentsError }, { data: activity, error: activityError }] =
-    await Promise.all([
-      supabase.from('tasks').select(taskSelect).eq('id', taskId).single(),
-      supabase.from('comments').select('id, task_id, content, created_at').eq('task_id', taskId).order('created_at', { ascending: true }),
-      supabase.from('activity_logs').select('id, task_id, action, created_at').eq('task_id', taskId).order('created_at', { ascending: false }),
-    ]);
+  const [taskResult, commentsResult, activityResult] = await Promise.all([
+    supabase.from('tasks').select(taskSelect).eq('id', taskId).maybeSingle(),
+    supabase
+      .from('comments')
+      .select('id, task_id, content, created_at')
+      .eq('task_id', taskId)
+      .order('created_at', { ascending: true }),
+    supabase
+      .from('activity_logs')
+      .select('id, task_id, action, created_at')
+      .eq('task_id', taskId)
+      .order('created_at', { ascending: false })
+      .limit(100),
+  ]);
 
-  if (taskError || commentsError || activityError) {
-    throw taskError || commentsError || activityError;
-  }
+  const failure = taskResult.error || commentsResult.error || activityResult.error;
+  if (failure) throw failure;
+  if (!taskResult.data) throw new HttpError(404, 'Task not found.');
 
   return {
-    task: normalizeTask(task),
-    comments: (comments || []).map((comment) => ({
+    task: normalizeTask(taskResult.data),
+    comments: (commentsResult.data || []).map((comment) => ({
       id: comment.id,
       taskId: comment.task_id,
       content: comment.content,
       createdAt: comment.created_at,
     })),
-    activity: (activity || []).map((item) => ({
+    activity: (activityResult.data || []).map((item) => ({
       id: item.id,
       taskId: item.task_id,
       action: item.action,
@@ -183,37 +155,29 @@ export const getTaskDetail = async (token, taskId) => {
 
 export const createTask = async (token, userId, payload) => {
   const supabase = createSupabaseClient(token);
-  const {
-    title,
-    description = '',
-    status = 'todo',
-    priority = 'medium',
-    dueDate = null,
-    assigneeIds = [],
-    labelIds = [],
-  } = payload;
+  const { title, description, status, priority, dueDate, assigneeIds, labelIds } = payload;
+
+  await assertOwnedIds(supabase, 'team_members', assigneeIds, 'assignees');
+  await assertOwnedIds(supabase, 'labels', labelIds, 'labels');
 
   const { data: task, error } = await supabase
     .from('tasks')
-    .insert({
-      user_id: userId,
-      title,
-      description,
-      status,
-      priority,
-      due_date: dueDate,
-    })
-    .select(taskSelect)
+    .insert({ user_id: userId, title, description, status, priority, due_date: dueDate })
+    .select('id')
     .single();
 
-  if (error) {
-    throw error;
+  if (error) throw error;
+
+  try {
+    await syncRelation(supabase, { table: 'task_assignees', foreignKey: 'member_id', userId, taskId: task.id, ids: assigneeIds });
+    await syncRelation(supabase, { table: 'task_labels', foreignKey: 'label_id', userId, taskId: task.id, ids: labelIds });
+  } catch (relationError) {
+    // Roll back the half-created task so the board never shows a broken item.
+    await supabase.from('tasks').delete().eq('id', task.id);
+    throw relationError;
   }
 
-  await syncTaskAssignees(supabase, userId, task.id, assigneeIds);
-  await syncTaskLabels(supabase, userId, task.id, labelIds);
   await insertActivity(supabase, userId, task.id, `Created task "${title}"`);
-
   return getTaskDetail(token, task.id);
 };
 
@@ -221,13 +185,15 @@ export const updateTask = async (token, userId, taskId, payload) => {
   const supabase = createSupabaseClient(token);
   const { data: previousTask, error: previousTaskError } = await supabase
     .from('tasks')
-    .select('title, status, priority')
+    .select('title, status, priority, due_date')
     .eq('id', taskId)
-    .single();
+    .maybeSingle();
 
-  if (previousTaskError) {
-    throw previousTaskError;
-  }
+  if (previousTaskError) throw previousTaskError;
+  if (!previousTask) throw new HttpError(404, 'Task not found.');
+
+  if (payload.assigneeIds) await assertOwnedIds(supabase, 'team_members', payload.assigneeIds, 'assignees');
+  if (payload.labelIds) await assertOwnedIds(supabase, 'labels', payload.labelIds, 'labels');
 
   const updates = {
     ...(payload.title !== undefined ? { title: payload.title } : {}),
@@ -239,108 +205,58 @@ export const updateTask = async (token, userId, taskId, payload) => {
 
   if (Object.keys(updates).length) {
     const { error } = await supabase.from('tasks').update(updates).eq('id', taskId);
-    if (error) {
-      throw error;
-    }
+    if (error) throw error;
   }
 
   if (payload.assigneeIds !== undefined) {
-    await syncTaskAssignees(supabase, userId, taskId, payload.assigneeIds);
+    await syncRelation(supabase, { table: 'task_assignees', foreignKey: 'member_id', userId, taskId, ids: payload.assigneeIds });
   }
-
   if (payload.labelIds !== undefined) {
-    await syncTaskLabels(supabase, userId, taskId, payload.labelIds);
+    await syncRelation(supabase, { table: 'task_labels', foreignKey: 'label_id', userId, taskId, ids: payload.labelIds });
   }
 
-  const activityMessages = [];
+  const messages = [];
   if (payload.status && payload.status !== previousTask.status) {
-    activityMessages.push(`Moved from ${humanizeStatus(previousTask.status)} to ${humanizeStatus(payload.status)}`);
+    messages.push(`Moved from ${humanizeStatus(previousTask.status)} to ${humanizeStatus(payload.status)}`);
   }
-  if (payload.title && payload.title !== previousTask.title) {
-    activityMessages.push(`Renamed task to "${payload.title}"`);
+  if (payload.title && payload.title !== previousTask.title) messages.push(`Renamed task to "${payload.title}"`);
+  if (payload.priority && payload.priority !== previousTask.priority) messages.push(`Set priority to ${payload.priority}`);
+  if (payload.dueDate !== undefined && payload.dueDate !== previousTask.due_date) {
+    messages.push(payload.dueDate ? `Set due date to ${payload.dueDate}` : 'Cleared the due date');
   }
-  if (payload.priority && payload.priority !== previousTask.priority) {
-    activityMessages.push(`Updated priority to ${payload.priority}`);
-  }
-  if (payload.assigneeIds) {
-    activityMessages.push('Updated assignees');
-  }
-  if (payload.labelIds) {
-    activityMessages.push('Updated labels');
+  if (payload.assigneeIds) messages.push('Updated assignees');
+  if (payload.labelIds) messages.push('Updated labels');
+
+  // Sequential so the log keeps a stable order.
+  for (const message of messages) {
+    await insertActivity(supabase, userId, taskId, message);
   }
 
-  await Promise.all(activityMessages.map((message) => insertActivity(supabase, userId, taskId, message)));
   return getTaskDetail(token, taskId);
 };
 
-export const deleteTask = async (token, userId, taskId) => {
+const deleteOwned = async (token, table, id, label) => {
   const supabase = createSupabaseClient(token);
-  await insertActivity(supabase, userId, taskId, 'Deleted task');
-
-  const { error } = await supabase.from('tasks').delete().eq('id', taskId);
-  if (error) {
-    throw error;
-  }
-
+  const { data, error } = await supabase.from(table).delete().eq('id', id).select('id');
+  if (error) throw error;
+  if (!data?.length) throw new HttpError(404, `${label} not found.`);
   return { success: true };
 };
 
-export const createMember = async (token, userId, payload) => {
+export const deleteTask = (token, taskId) => deleteOwned(token, 'tasks', taskId, 'Task');
+export const deleteMember = (token, memberId) => deleteOwned(token, 'team_members', memberId, 'Member');
+export const deleteLabel = (token, labelId) => deleteOwned(token, 'labels', labelId, 'Label');
+
+const createNamed = async (token, table, userId, { name, color }) => {
   const supabase = createSupabaseClient(token);
   const { data, error } = await supabase
-    .from('team_members')
-    .insert({
-      user_id: userId,
-      name: payload.name,
-      color: payload.color,
-    })
+    .from(table)
+    .insert({ user_id: userId, name, color })
     .select('id, name, color, created_at')
     .single();
-
-  if (error) {
-    throw error;
-  }
-
+  if (error) throw error;
   return data;
 };
 
-export const createLabel = async (token, userId, payload) => {
-  const supabase = createSupabaseClient(token);
-  const { data, error } = await supabase
-    .from('labels')
-    .insert({
-      user_id: userId,
-      name: payload.name,
-      color: payload.color,
-    })
-    .select('id, name, color, created_at')
-    .single();
-
-  if (error) {
-    throw error;
-  }
-
-  return data;
-};
-
-export const deleteMember = async (token, memberId) => {
-  const supabase = createSupabaseClient(token);
-  const { error } = await supabase.from('team_members').delete().eq('id', memberId);
-
-  if (error) {
-    throw error;
-  }
-
-  return { success: true };
-};
-
-export const deleteLabel = async (token, labelId) => {
-  const supabase = createSupabaseClient(token);
-  const { error } = await supabase.from('labels').delete().eq('id', labelId);
-
-  if (error) {
-    throw error;
-  }
-
-  return { success: true };
-};
+export const createMember = (token, userId, payload) => createNamed(token, 'team_members', userId, payload);
+export const createLabel = (token, userId, payload) => createNamed(token, 'labels', userId, payload);

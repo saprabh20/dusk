@@ -1,14 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ModalShell } from './ui/ModalShell';
+import { SelectablePill } from './ui/Pill';
 import { useTaskStore } from '../store/useTaskStore';
-
-const isPastDate = (value) => {
-  if (!value) return false;
-  const selected = new Date(value);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return selected < today;
-};
+import { LIMITS, PRIORITIES, STATUS_COLUMNS } from '../utils/constants';
+import { todayKey } from '../utils/date';
 
 const createInitialForm = (status = 'todo') => ({
   title: '',
@@ -20,7 +15,33 @@ const createInitialForm = (status = 'todo') => ({
   labelIds: [],
 });
 
-const TaskForm = ({ title, description, members, labels, initialStatus, open, onSubmit }) => {
+const Segmented = ({ options, value, onChange, name }) => (
+  <div role="radiogroup" aria-label={name} className="flex flex-wrap gap-1.5">
+    {options.map((option) => {
+      const selected = option.id === value;
+      return (
+        <button
+          key={option.id}
+          role="radio"
+          aria-checked={selected}
+          onClick={() => onChange(option.id)}
+          className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition"
+          style={
+            selected
+              ? { borderColor: `${option.color}90`, background: `${option.color}22`, color: '#fff' }
+              : { borderColor: 'rgba(255,255,255,0.09)', color: '#9a93b2' }
+          }
+          type="button"
+        >
+          <span className="h-1.5 w-1.5 rounded-full" style={{ background: option.color }} />
+          {option.title}
+        </button>
+      );
+    })}
+  </div>
+);
+
+const TaskForm = ({ members, labels, initialStatus, open, onSubmit }) => {
   const [form, setForm] = useState(createInitialForm(initialStatus));
   const [errors, setErrors] = useState({});
 
@@ -31,145 +52,113 @@ const TaskForm = ({ title, description, members, labels, initialStatus, open, on
     }
   }, [initialStatus, open]);
 
-  const toggleSelection = (key, value) =>
+  const update = (key, value) => {
+    setForm((current) => ({ ...current, [key]: value }));
+    if (errors[key]) setErrors((current) => ({ ...current, [key]: '' }));
+  };
+
+  const toggle = (key, id) =>
     setForm((current) => ({
       ...current,
-      [key]: current[key].includes(value) ? current[key].filter((item) => item !== value) : [...current[key], value],
+      [key]: current[key].includes(id) ? current[key].filter((item) => item !== id) : [...current[key], id],
     }));
 
   const handleSubmit = (event) => {
     event.preventDefault();
-
     const nextErrors = {};
-    const trimmedTitle = form.title.trim();
+    const title = form.title.trim();
 
-    if (!trimmedTitle) {
-      nextErrors.title = 'Title is required.';
-    }
-
-    if (form.dueDate && isPastDate(form.dueDate)) {
-      nextErrors.dueDate = 'Choose today or a future date.';
-    }
+    if (!title) nextErrors.title = 'Give the task a title.';
+    // Compare YYYY-MM-DD strings so "today" is never mistaken for yesterday in western time zones.
+    if (form.dueDate && form.dueDate < todayKey()) nextErrors.dueDate = 'Choose today or a future date.';
 
     setErrors(nextErrors);
+    if (Object.keys(nextErrors).length) return;
 
-    if (Object.keys(nextErrors).length) {
-      return;
-    }
-
-    onSubmit({
-      ...form,
-      title: trimmedTitle,
-      status: form.status || initialStatus || 'todo',
-      priority: form.priority || 'medium',
-      dueDate: form.dueDate || null,
-    });
+    onSubmit({ ...form, title, description: form.description.trim(), dueDate: form.dueDate || null });
   };
 
   return (
-    <form className="space-y-4 pb-2" onSubmit={handleSubmit}>
+    <form className="space-y-5" onSubmit={handleSubmit} noValidate>
       <div>
-        <label className="mb-2 block text-sm font-semibold text-slate-700">Title</label>
+        <label htmlFor="task-title" className="label">Title</label>
         <input
-          className="field-shell"
+          id="task-title"
+          className="field py-3 text-base"
+          placeholder="What needs doing?"
+          maxLength={LIMITS.title}
           value={form.title}
-          onChange={(event) => {
-            setForm({ ...form, title: event.target.value });
-            if (errors.title) {
-              setErrors((current) => ({ ...current, title: '' }));
-            }
-          }}
+          onChange={(event) => update('title', event.target.value)}
+          aria-invalid={Boolean(errors.title)}
         />
-        {errors.title ? <p className="mt-2 text-sm text-rose-600">{errors.title}</p> : null}
+        {errors.title ? <p className="mt-2 text-sm text-rose-300">{errors.title}</p> : null}
       </div>
 
       <div>
-        <label className="mb-2 block text-sm font-semibold text-slate-700">Description</label>
-        <textarea className="field-shell min-h-[110px]" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
+        <label htmlFor="task-description" className="label">Notes</label>
+        <textarea
+          id="task-description"
+          className="field min-h-[96px] resize-y"
+          placeholder="Context, links, acceptance criteria…"
+          maxLength={LIMITS.description}
+          value={form.description}
+          onChange={(event) => update('description', event.target.value)}
+        />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div>
+        <span className="label">Column</span>
+        <Segmented name="Column" options={STATUS_COLUMNS} value={form.status} onChange={(value) => update('status', value)} />
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <label className="mb-2 block text-sm font-semibold text-slate-700">Status</label>
-          <select className="field-shell" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
-            <option value="todo">To Do</option>
-            <option value="in_progress">In Progress</option>
-            <option value="in_review">In Review</option>
-            <option value="done">Done</option>
-          </select>
+          <span className="label">Priority</span>
+          <Segmented name="Priority" options={PRIORITIES} value={form.priority} onChange={(value) => update('priority', value)} />
         </div>
         <div>
-          <label className="mb-2 block text-sm font-semibold text-slate-700">Priority</label>
-          <select className="field-shell" value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value })}>
-            <option value="">Select priority</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-        </div>
-        <div>
-          <label className="mb-2 block text-sm font-semibold text-slate-700">Due date</label>
+          <label htmlFor="task-due" className="label">Due date</label>
           <input
-            className="field-shell"
+            id="task-due"
+            className="field"
             type="date"
+            min={todayKey()}
             value={form.dueDate}
-            onChange={(event) => {
-              setForm({ ...form, dueDate: event.target.value });
-              if (errors.dueDate) {
-                setErrors((current) => ({ ...current, dueDate: '' }));
-              }
-            }}
+            onChange={(event) => update('dueDate', event.target.value)}
+            aria-invalid={Boolean(errors.dueDate)}
           />
-          {errors.dueDate ? <p className="mt-2 text-sm text-rose-600">{errors.dueDate}</p> : null}
+          {errors.dueDate ? <p className="mt-2 text-sm text-rose-300">{errors.dueDate}</p> : null}
         </div>
       </div>
 
       <div>
-        <label className="mb-2 block text-sm font-semibold text-slate-700">Assignees</label>
-        <div className="flex flex-wrap gap-2">
+        <span className="label">Assignees</span>
+        <div className="flex flex-wrap gap-1.5">
           {members.length ? (
             members.map((member) => (
-              <button
-                key={member.id}
-                className={`chip ${form.assigneeIds.includes(member.id) ? 'border-transparent text-white' : ''}`}
-                style={form.assigneeIds.includes(member.id) ? { backgroundColor: member.color } : undefined}
-                onClick={() => toggleSelection('assigneeIds', member.id)}
-                type="button"
-              >
-                {member.name}
-              </button>
+              <SelectablePill key={member.id} item={member} selected={form.assigneeIds.includes(member.id)} onClick={() => toggle('assigneeIds', member.id)} />
             ))
           ) : (
-            <p className="text-sm text-slate-400">Add team members to assign ownership.</p>
+            <p className="text-sm text-mist-500">Add team members to assign ownership.</p>
           )}
         </div>
       </div>
 
       <div>
-        <label className="mb-2 block text-sm font-semibold text-slate-700">Labels</label>
-        <div className="flex flex-wrap gap-2">
+        <span className="label">Labels</span>
+        <div className="flex flex-wrap gap-1.5">
           {labels.length ? (
             labels.map((label) => (
-              <button
-                key={label.id}
-                className="chip"
-                style={form.labelIds.includes(label.id) ? { backgroundColor: `${label.color}`, color: 'white', borderColor: 'transparent' } : undefined}
-                onClick={() => toggleSelection('labelIds', label.id)}
-                type="button"
-              >
-                {label.name}
-              </button>
+              <SelectablePill key={label.id} item={label} selected={form.labelIds.includes(label.id)} onClick={() => toggle('labelIds', label.id)} />
             ))
           ) : (
-            <p className="text-sm text-slate-400">Create labels to add sharper organization.</p>
+            <p className="text-sm text-mist-500">Create labels to colour-code your work.</p>
           )}
         </div>
       </div>
 
-      <div className="flex justify-end gap-3">
-        <button className="btn-primary" type="submit">
-          {title}
-        </button>
+      <div className="flex justify-end pt-2">
+        <button className="btn-primary px-7 py-3" type="submit">Create task</button>
       </div>
     </form>
   );
@@ -184,16 +173,8 @@ export const CreateTaskModal = () => {
   const labels = useTaskStore((state) => state.labels);
 
   return (
-    <ModalShell open={open} onClose={close} title="Create task" description="Capture the work, set ownership, and keep momentum high.">
-      <TaskForm
-        title="Create task"
-        description="Add the essentials for a new task."
-        members={members}
-        labels={labels}
-        initialStatus={createTaskStatus}
-        open={open}
-        onSubmit={(form) => createTask(form)}
-      />
+    <ModalShell open={open} onClose={close} title="New task" description="Capture the work, give it an owner, set it in motion." width="max-w-xl">
+      <TaskForm members={members} labels={labels} initialStatus={createTaskStatus} open={open} onSubmit={createTask} />
     </ModalShell>
   );
 };

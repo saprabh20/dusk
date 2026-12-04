@@ -1,11 +1,10 @@
-import {
-  differenceInCalendarDays,
-  format,
-  formatDistanceToNowStrict,
-  isPast,
-  isToday,
-  parseISO,
-} from 'date-fns';
+import { differenceInCalendarDays, format, formatDistanceToNowStrict, isToday, isTomorrow, parseISO } from 'date-fns';
+
+// Due dates are plain YYYY-MM-DD values. parseISO reads them as *local* midnight;
+// `new Date('2026-12-03')` would read UTC midnight and show the wrong day west of UTC.
+const toDate = (value) => (typeof value === 'string' ? parseISO(value) : new Date(value));
+
+export const todayKey = () => format(new Date(), 'yyyy-MM-dd');
 
 export const formatRelativeTime = (value) => {
   if (!value) return 'just now';
@@ -14,32 +13,20 @@ export const formatRelativeTime = (value) => {
 
 export const formatDateLabel = (value) => {
   if (!value) return 'No due date';
-
-  const date = typeof value === 'string' ? parseISO(value) : new Date(value);
+  const date = toDate(value);
   if (isToday(date)) return 'Today';
+  if (isTomorrow(date)) return 'Tomorrow';
   return format(date, 'MMM d');
 };
 
-export const getDueDateState = (value) => {
-  if (!value) {
-    return {
-      label: 'No due date',
-      tone: 'text-slate-400 bg-slate-100',
-      isOverdue: false,
-    };
-  }
+export const daysUntil = (value) => (value ? differenceInCalendarDays(toDate(value), new Date()) : null);
 
-  const date = typeof value === 'string' ? parseISO(value) : new Date(value);
-  const diffDays = differenceInCalendarDays(date, new Date());
+export const getDueDateState = (value, status) => {
+  if (!value) return { label: 'No date', tone: 'text-mist-500', isOverdue: false };
+  if (status === 'done') return { label: formatDateLabel(value), tone: 'text-mist-400', isOverdue: false };
 
-  if (isPast(date) && !isToday(date)) {
-    return { label: 'Overdue', tone: 'text-rose-700 bg-rose-50', isOverdue: true };
-  }
-
-  if (diffDays <= 2) {
-    return { label: diffDays === 0 ? 'Due today' : 'Due soon', tone: 'text-amber-700 bg-amber-50', isOverdue: false };
-  }
-
-  return { label: formatDateLabel(date), tone: 'text-slate-600 bg-slate-100', isOverdue: false };
+  const diff = daysUntil(value);
+  if (diff < 0) return { label: `${formatDateLabel(value)} · overdue`, tone: 'text-rose-300', isOverdue: true };
+  if (diff <= 2) return { label: formatDateLabel(value), tone: 'text-amber-200', isOverdue: false };
+  return { label: formatDateLabel(value), tone: 'text-mist-300', isOverdue: false };
 };
-

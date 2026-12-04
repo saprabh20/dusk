@@ -1,85 +1,100 @@
-import { DndContext, DragOverlay, MouseSensor, TouchSensor, closestCorners, useSensor, useSensors } from '@dnd-kit/core';
-import { snapCenterToCursor } from '@dnd-kit/modifiers';
+import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, TouchSensor, pointerWithin, rectIntersection, useSensor, useSensors } from '@dnd-kit/core';
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable';
+import { Plus, SearchX } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Column } from './Column';
 import { TaskCard } from '../TaskCard';
 import { STATUS_COLUMNS } from '../../utils/constants';
 import { useTaskStore } from '../../store/useTaskStore';
 
-const applyFilters = (tasks, filters) =>
-  tasks.filter((task) => {
+const applyFilters = (tasks, filters) => {
+  const query = filters.search.trim().toLowerCase();
+  return tasks.filter((task) => {
     const matchesSearch =
-      !filters.search ||
-      [task.title, task.description, ...(task.labels || []).map((label) => label.name)]
-        .join(' ')
-        .toLowerCase()
-        .includes(filters.search.toLowerCase());
+      !query ||
+      [task.title, task.description, ...(task.labels || []).map((label) => label.name)].join(' ').toLowerCase().includes(query);
     const matchesPriority = filters.priority === 'all' || task.priority === filters.priority;
-    const matchesAssignee =
-      filters.assignee === 'all' || task.assignees?.some((assignee) => assignee.id === filters.assignee);
+    const matchesAssignee = filters.assignee === 'all' || task.assignees?.some((assignee) => assignee.id === filters.assignee);
     const matchesLabel = filters.label === 'all' || task.labels?.some((label) => label.id === filters.label);
-
     return matchesSearch && matchesPriority && matchesAssignee && matchesLabel;
   });
+};
+
+// Drop onto whatever column (or card) is under the pointer. `closestCorners` picked a nearby card in the
+// *same* column when the target column was tall or empty, so the drop silently did nothing.
+// Keyboard drags have no pointer, so they fall back to rectangle overlap.
+const collisionDetection = (args) => {
+  const underPointer = pointerWithin(args);
+  return underPointer.length ? underPointer : rectIntersection(args);
+};
+
+const EmptyBoard = ({ onCreate }) => (
+  <div className="glass relative overflow-hidden rounded-[2rem] px-6 py-20 text-center">
+    <div className="absolute left-1/2 top-0 h-56 w-[30rem] -translate-x-1/2 rounded-full bg-dusk-violet/20 blur-[90px]" />
+    <p className="eyebrow relative">An empty canvas</p>
+    <h2 className="relative mt-3 font-display text-5xl text-white sm:text-6xl">
+      Every board starts with <span className="italic text-dusk">one card.</span>
+    </h2>
+    <p className="relative mx-auto mt-4 max-w-md text-mist-400">Add your first task, then drag it across the columns as the work moves.</p>
+    <button className="btn-primary relative mt-8 px-7 py-3" onClick={onCreate} type="button">
+      <Plus className="h-4 w-4" /> Create the first task
+    </button>
+  </div>
+);
 
 export const Board = () => {
   const tasks = useTaskStore((state) => state.tasks);
   const filters = useTaskStore((state) => state.filters);
   const moveTask = useTaskStore((state) => state.moveTask);
   const openCreateModal = useTaskStore((state) => state.openCreateModal);
+  const clearFilters = useTaskStore((state) => state.clearFilters);
   const [activeTask, setActiveTask] = useState(null);
   const sensors = useSensors(
-    useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
-    useSensor(TouchSensor, { activationConstraint: { delay: 140, tolerance: 6 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
   const filteredTasks = useMemo(() => applyFilters(tasks, filters), [filters, tasks]);
   const groupedTasks = useMemo(
-    () =>
-      STATUS_COLUMNS.reduce((accumulator, column) => {
-        accumulator[column.id] = filteredTasks.filter((task) => task.status === column.id);
-        return accumulator;
-      }, {}),
+    () => Object.fromEntries(STATUS_COLUMNS.map((column) => [column.id, filteredTasks.filter((task) => task.status === column.id)])),
     [filteredTasks],
   );
 
+  if (!tasks.length) return <EmptyBoard onCreate={() => openCreateModal()} />;
+
   return (
     <DndContext
-      collisionDetection={closestCorners}
+      collisionDetection={collisionDetection}
       sensors={sensors}
-      modifiers={[snapCenterToCursor]}
       onDragStart={({ active }) => setActiveTask(active.data.current?.task || null)}
       onDragEnd={({ active, over }) => {
         setActiveTask(null);
         if (!over) return;
         const nextStatus = over.data.current?.column?.id || over.data.current?.task?.status;
-        if (!nextStatus) return;
-        moveTask(active.id, nextStatus);
+        if (nextStatus) moveTask(active.id, nextStatus);
       }}
       onDragCancel={() => setActiveTask(null)}
     >
-      <section className="space-y-4">
-        {filteredTasks.length === 0 ? (
-          <div className="card-shell flex min-h-[360px] flex-col items-center justify-center px-6 text-center sm:min-h-[420px]">
-            <p className="font-display text-2xl font-semibold text-slate-900 sm:text-3xl">No tasks</p>
-            <p className="mt-2 text-sm text-slate-500">Create one to start.</p>
-            <button className="btn-primary mt-6" onClick={() => openCreateModal()} type="button">
-              New task
-            </button>
-          </div>
-        ) : (
-          <div className="flex gap-4 overflow-x-auto pb-4 [scrollbar-width:none] sm:pb-5">
-            {STATUS_COLUMNS.map((column) => (
-              <Column key={column.id} column={column} tasks={groupedTasks[column.id] || []} />
-            ))}
-          </div>
-        )}
-      </section>
+      {filteredTasks.length === 0 ? (
+        <div className="glass flex flex-col items-center rounded-[2rem] px-6 py-16 text-center">
+          <SearchX className="h-8 w-8 text-mist-400" />
+          <h2 className="mt-4 font-display text-4xl text-white">Nothing matches</h2>
+          <p className="mt-2 text-sm text-mist-400">Try a different search or loosen the filters.</p>
+          <button className="btn-ghost mt-6" onClick={clearFilters} type="button">Clear filters</button>
+        </div>
+      ) : (
+        <div className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-6 sm:mx-0 sm:px-0 xl:grid xl:grid-cols-4 xl:overflow-visible">
+          {STATUS_COLUMNS.map((column, index) => (
+            <Column key={column.id} column={column} index={index} tasks={groupedTasks[column.id] || []} />
+          ))}
+        </div>
+      )}
 
-      <DragOverlay dropAnimation={{ duration: 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }}>
+      <DragOverlay dropAnimation={{ duration: 260, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }}>
         {activeTask ? (
-          <div className="w-[300px] rotate-2 opacity-95 sm:w-[340px]">
-            <TaskCard task={activeTask} />
+          <div className="w-[300px] rotate-[2.5deg] scale-[1.03] sm:w-[330px]">
+            <TaskCard task={activeTask} overlay />
           </div>
         ) : null}
       </DragOverlay>

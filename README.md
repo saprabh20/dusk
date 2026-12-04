@@ -1,6 +1,6 @@
-# Next Play Task Board
+# Dusk
 
-Next Play Task Board is a full-stack Kanban app built with React, Express, Supabase, Zustand, TailwindCSS, and `dnd-kit`.
+Dusk is a full-stack Kanban app built with React, Express, Supabase, Zustand, TailwindCSS, and `dnd-kit`.
 
 It was built to feel closer to a real product than a simple todo app. The app supports task management, drag and drop, comments, activity tracking, assignees, labels, filters, analytics, and a task detail drawer.
 
@@ -21,7 +21,7 @@ Database and auth:
 - Supabase
 - Postgres
 - Row Level Security
-- Anonymous auth
+- OAuth (Google, GitHub) and email magic-link sign-in via Supabase Auth
 
 ## Features
 
@@ -61,12 +61,17 @@ Database and auth:
 
 ## Supabase setup
 
-1. Create a new Supabase project.
-2. Open the SQL editor.
-3. Run `supabase/schema.sql`.
-4. Go to `Authentication` -> `Providers`.
-5. Enable `Anonymous Sign-Ins`.
-6. Copy your project URL and anon key.
+1. Create a Supabase project (or restore a paused one).
+2. Open **SQL Editor** and run all of `supabase/schema.sql`. It is safe to run again on an existing database: it upgrades the security policies in place.
+3. **Authentication → URL Configuration**
+   - Site URL: `http://127.0.0.1:5173` (your deployed URL in production)
+   - Redirect URLs: add `http://127.0.0.1:5173/**`, `http://localhost:5173/**` and your deployed URL followed by `/**`
+4. **Authentication → Providers**
+   - **Email** is on by default and powers the magic-link sign-in.
+   - **Google**: create an OAuth client in Google Cloud Console, set its redirect URI to `https://<project-ref>.supabase.co/auth/v1/callback`, then paste the client ID and secret into Supabase.
+   - **GitHub**: create an OAuth App under GitHub → Settings → Developer settings, set the callback URL to the same `.../auth/v1/callback`, then paste the client ID and secret into Supabase.
+   - Turn **Anonymous Sign-Ins off**. The app no longer uses them, and the API and database both reject guest sessions.
+5. Copy the project URL and anon key into `client/.env` and `server/.env`.
 
 ## Backend setup
 
@@ -186,6 +191,7 @@ VITE_SUPABASE_ANON_KEY=your-anon-key
 
 ```env
 PORT=4000
+NODE_ENV=production
 CLIENT_URL=https://your-frontend-url.vercel.app
 SUPABASE_URL=https://your-project-ref.supabase.co
 SUPABASE_ANON_KEY=your-anon-key
@@ -198,9 +204,10 @@ After both are deployed:
 - update `CLIENT_URL` in Render if your frontend URL changes
 - make sure `VITE_API_URL` points to your deployed backend
 
-## Notes
+## Security notes
 
-- The frontend uses only the Supabase anon key.
-- RLS is enabled on all tables.
-- The backend does not use a service role key.
-- The app signs users in anonymously and scopes data through `auth.uid()`.
+- Sign-in is OAuth (Google / GitHub) or an email magic link, using the PKCE flow. Anonymous guest sessions are refused by both the API and the database.
+- Row Level Security is on for every table. Each row belongs to one user, and linking rows (comments, assignees, labels) may only point at rows owned by the same user.
+- The API validates every request body (types, lengths, enums, UUIDs, colours), hides internal error details, rate-limits requests, and sends hardened security headers via `helmet`.
+- The frontend only ever holds the Supabase anon key. The backend never uses a service-role key, so every query runs as the signed-in user.
+- `client/vercel.json` rewrites deep links such as `/board` to the app and adds basic security headers.
