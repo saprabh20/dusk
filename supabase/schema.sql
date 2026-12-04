@@ -1,4 +1,4 @@
--- np-task-board schema.
+-- Dusk schema.
 -- Safe to run more than once: it creates what is missing and replaces policies/constraints in place.
 -- Run it in Supabase → SQL Editor.
 
