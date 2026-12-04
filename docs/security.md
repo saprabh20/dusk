@@ -84,13 +84,27 @@ Everything the browser sends is untrusted, including the anon key (public by des
 **Mitigations**
 - React escapes all text; no `dangerouslySetInnerHTML` anywhere.
 - User colours only reach `style=` through `safeColor()` (strict hex regex) on the client, plus server and DB validation.
-- Client headers via `vercel.json`: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` disabling camera/mic/geolocation.
+- **Content-Security-Policy** on the client (`client/vercel.json`): scripts only from the site itself (no inline scripts, no `eval`), styles from the site and Google Fonts, fonts from `fonts.gstatic.com`, images from the site, `data:` and the Google/GitHub avatar hosts, network calls only to the site, the Supabase project and the API. `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`, `upgrade-insecure-requests`.
+- Other client headers via `vercel.json`: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy` disabling camera/mic/geolocation.
 
-**Residual risk:** the client has no Content-Security-Policy yet (Google Fonts and Supabase need allow-listing). Tokens live in `localStorage`, so an XSS would expose them. Adding a CSP is the top hardening item.
+**Residual risk:** tokens live in `localStorage`, so an XSS that got past React and the CSP would expose them.
+
+#### Changing the CSP
+
+The policy names exact hosts. Update it when you:
+
+| Change | Directive to edit |
+|---|---|
+| Move the API (new Render URL or custom domain) | `connect-src` |
+| Use a different Supabase project | `connect-src` |
+| Add an OAuth provider whose avatars you show | `img-src` |
+| Add a third-party script, font or analytics | `script-src` / `font-src` / `connect-src` |
+
+The policy only applies on Vercel; `npm run dev` is unaffected. Check a change by building and opening the deploy with DevTools open — violations appear in the console as `Refused to …`.
 
 ### S8 — Clickjacking
 
-**Mitigations:** `X-Frame-Options: DENY` on the client; `frame-ancestors 'none'` in the API CSP.
+**Mitigations:** `X-Frame-Options: DENY` and CSP `frame-ancestors 'none'` on the client; `frame-ancestors 'none'` in the API CSP.
 
 ### S9 — Cross-origin abuse of the API
 
@@ -148,10 +162,9 @@ Everything the browser sends is untrusted, including the anon key (public by des
 
 ## Hardening Backlog
 
-1. Content-Security-Policy on the client (`vercel.json`), allowing `self`, Supabase and Google Fonts.
-2. Shared rate-limit store (e.g. Redis) if the API scales beyond one instance.
-3. Custom SMTP for magic links so Supabase's tiny default email quota is not a denial-of-service vector.
-4. Automated tests for RLS (two users, cross-access attempts).
+1. Shared rate-limit store (e.g. Redis) if the API scales beyond one instance.
+2. Custom SMTP for magic links so Supabase's tiny default email quota is not a denial-of-service vector.
+3. Automated tests for RLS (two users, cross-access attempts).
 
 ## Reporting a Vulnerability
 

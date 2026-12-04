@@ -15,7 +15,7 @@ Replace `<APP>` with `https://dusk-rust.vercel.app` (or `http://127.0.0.1:5173`)
 ## 1. Landing page
 
 - [ ] `<APP>/` loads with the aurora background, logo and "Make the work / feel like art." headline
-- [ ] No errors in the browser console
+- [ ] No errors in the browser console (especially no `Refused to … Content Security Policy`)
 - [ ] "Start your board" and "Sign in" go to `/signin` (they read "Open your board" / "Open board" when signed in)
 - [ ] Looks right on a phone width (~375 px)
 
@@ -78,12 +78,12 @@ Replace `<APP>` with `https://dusk-rust.vercel.app` (or `http://127.0.0.1:5173`)
 ## 10. Headers
 
 ```bash
-curl -sI <APP>/ | grep -iE 'x-frame-options|x-content-type-options|referrer-policy|permissions-policy'
+curl -sI <APP>/ | grep -iE 'content-security-policy|x-frame-options|x-content-type-options|referrer-policy|permissions-policy'
 curl -sI <API>/health | grep -iE 'content-security-policy|x-frame-options|strict-transport-security'
 curl -s -H "Origin: https://evil.example" -I <API>/health | grep -i access-control-allow-origin   # expect nothing
 ```
 
-- [ ] Client sends all four headers
+- [ ] Client sends all five headers
 - [ ] API sends helmet headers; unknown origin gets no `Access-Control-Allow-Origin`
 
 ## 11. Sign-out

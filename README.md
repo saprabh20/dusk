@@ -235,7 +235,7 @@ Highlights (full detail in **[docs/security.md](docs/security.md)**):
 - **Validated input:** every request body is type-, length- and format-checked before it reaches the database; the database enforces the same limits as `CHECK` constraints.
 - **Safe errors:** clients get generic messages; database details stay in server logs.
 - **Rate limits:** 600 requests / 15 min per IP overall, 60 writes / min per IP.
-- **Headers:** `helmet` on the API, `nosniff` / `DENY` framing / referrer and permissions policies on the client.
+- **Headers:** `helmet` on the API; a strict Content-Security-Policy plus `nosniff` / `DENY` framing / referrer and permissions policies on the client.
 - **Dependencies:** `npm audit` reports 0 known vulnerabilities in client and server.
 
 ---

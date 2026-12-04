@@ -86,7 +86,7 @@ Vercel warns that `VITE_` variables are exposed to the browser — that is expec
 
 `VITE_*` values are baked in at **build time**. After changing one, **Redeploy** (Deployments → ⋯ → Redeploy).
 
-`client/vercel.json` provides the SPA rewrite (so `/board` survives a refresh) and security headers.
+`client/vercel.json` provides the SPA rewrite (so `/board` survives a refresh) and security headers, including a Content-Security-Policy that names the Supabase project and API hosts. **If either URL changes, update `connect-src` in `vercel.json`** or every API/auth call will be blocked.
 
 ---
 
@@ -111,6 +111,7 @@ If the Vercel domain changes (e.g. a custom domain):
 
 - [ ] Vercel: add the domain
 - [ ] Render: add the new origin to `CLIENT_URL`
+- [ ] If the **API** URL changes: update `VITE_API_URL` and `connect-src` in `client/vercel.json`
 - [ ] Supabase: update Site URL, add `https://<new-domain>/**` to Redirect URLs
 - [ ] Google Cloud: add it to Authorized JavaScript origins
 - [ ] GitHub OAuth app: update Homepage URL
@@ -127,6 +128,7 @@ The OAuth **callback** URLs (`https://<ref>.supabase.co/auth/v1/callback`) do no
 | Live site shows "Configuration required" | `VITE_*` variables missing in Vercel, or not redeployed after adding them |
 | Board shows "Could not reach the server" | Render asleep (wait and retry), wrong `VITE_API_URL`, or API crashed (check Render logs) |
 | API requests 404 | `VITE_API_URL` missing the `/api` suffix |
+| Browser console: `Refused to connect … Content Security Policy` | API or Supabase URL changed but `connect-src` in `client/vercel.json` was not updated |
 | Browser console: CORS error | Vercel origin not in Render's `CLIENT_URL`, or it has a trailing slash |
 | Signed in on live site, landed on `127.0.0.1` | Supabase Site URL / Redirect URLs (docs/authentication.md) |
 | Refreshing `/board` gives Vercel 404 | `vercel.json` missing from `client/` or Root Directory not `client` |

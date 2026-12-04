@@ -78,7 +78,7 @@ A calm, beautiful Kanban board where one person plans their work by day and fini
 | N3 | All input validated with limits matching the database | ✅ |
 | N4 | Errors never expose internal details | ✅ |
 | N5 | API rate-limited | 🟡 in-memory, per instance |
-| N6 | Security headers on client and API | 🟡 client has no CSP yet |
+| N6 | Security headers (including CSP) on client and API | ✅ |
 | N7 | Due dates correct in every time zone | ✅ |
 | N8 | Responsive from 360 px phones to wide desktops | ✅ |
 | N9 | Respects `prefers-reduced-motion` | ✅ |
@@ -111,7 +111,6 @@ A calm, beautiful Kanban board where one person plans their work by day and fini
 ## Roadmap Candidates
 
 1. Automated tests (API + RLS isolation) and ESLint config
-2. Client Content-Security-Policy
-3. In-column ordering (`position` column)
-4. Shared boards with invitations (needs new RLS model)
-5. Real-time updates via Supabase Realtime
+2. In-column ordering (`position` column)
+3. Shared boards with invitations (needs new RLS model)
+4. Real-time updates via Supabase Realtime

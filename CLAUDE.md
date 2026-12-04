@@ -94,6 +94,7 @@ docs/                    developer documentation (update with the code)
 - CORS origins come only from `CLIENT_URL`; never use `origin: '*'` or reflect the request origin.
 - Keep `express.json({ limit: '32kb' })` and the two rate limiters in front of `requireAuth`.
 - Keep `helmet` first. The API serves JSON only; its CSP is `default-src 'none'`.
+- The client CSP in `client/vercel.json` names exact hosts. Moving the API or Supabase project means updating `connect-src`; never loosen it with `'unsafe-inline'`, `'unsafe-eval'` or `*`.
 - Auth redirects always go to `${window.location.origin}/board` — never to a URL taken from query parameters.
 - Relation IDs (`assigneeIds`, `labelIds`, `taskId`) must be checked for ownership in the service (`assertOwnedIds`, `assertTaskVisible`) *and* by RLS.
 - Return `404`, not `403`, for rows the user cannot see, so IDs of other users' data are not confirmed.
